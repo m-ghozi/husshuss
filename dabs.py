@@ -41,7 +41,7 @@ class Body:
 
 def find_body(points, visibility=None, *, close=False):
     """Measure the shoulders. None if the arms or shoulders can't be seen clearly."""
-    required = ARM_POINTS[:4] if close else ARM_POINTS
+    required = ARM_POINTS[:2] if close else ARM_POINTS
     if visibility is not None and min(visibility[i] for i in required) < 0.5:
         return None
     left_shoulder, right_shoulder = points[SHOULDER["Left"]], points[SHOULDER["Right"]]
@@ -60,14 +60,14 @@ def find_body(points, visibility=None, *, close=False):
     return Body(middle, width, left, up)
 
 
-def dab_pose(points, visibility=None, *, frame_size=None):
+def dab_pose(points, visibility=None):
     """Return the straight arm's side ("Left"/"Right") if this is a dab, otherwise None.
 
     A dab is one arm straight and raised diagonally outward, with the other arm
     folded across the face.
     """
     points = np.asarray(points, float)[:, :2]
-    body = find_body(points, visibility, close=frame_size is not None)
+    body = find_body(points, visibility)
     if body is None:
         return None
     nose_seen = visibility is None or visibility[NOSE] >= 0.3
@@ -81,19 +81,8 @@ def dab_pose(points, visibility=None, *, frame_size=None):
         arm_straight = (angle_at(shoulder, elbow, wrist) >= 140
                         and np.linalg.norm(reach) >= 0.9 * body.width
                         and 5 <= raised <= 85)
-        if frame_size is not None and visibility is not None and visibility[WRIST[side]] < 0.5:
-            # The upper arm can stand in for the extended arm only when its
-            # continuation would leave the frame.
-            upper_arm = elbow - shoulder
-            projected = elbow + 1.4 * upper_arm
-            raised = np.degrees(np.arctan2(np.dot(upper_arm, body.up), np.dot(upper_arm, outward)))
-            arm_straight = (np.linalg.norm(upper_arm) >= 0.45 * body.width
-                            and 12 <= raised <= 75
-                            and np.any((projected < 0) | (projected >= frame_size)))
 
         bent = OTHER_SIDE[side]
-        if visibility is not None and visibility[WRIST[bent]] < 0.5:
-            continue
         shoulder, elbow, wrist = (points[j[bent]] for j in (SHOULDER, ELBOW, WRIST))
         arm_folded = (angle_at(shoulder, elbow, wrist) <= 100
                       and np.dot(elbow - body.middle, body.up) >= -0.25 * body.width
@@ -102,6 +91,23 @@ def dab_pose(points, visibility=None, *, frame_size=None):
                       and distance_to_segment(head, elbow, wrist) <= 0.6 * body.width)
 
         if arm_straight and arm_folded:
+            return side
+    return None
+
+
+def close_dab_pose(points, visibility, body):
+    """Recognize a wrist crossing from its own shoulder toward the face."""
+    head = (points[NOSE] if visibility is None or visibility[NOSE] >= 0.3
+            else body.middle + 0.55 * body.width * body.up)
+    for side, outward in (("Left", body.left), ("Right", -body.left)):
+        index = WRIST[side]
+        if visibility is not None and visibility[index] < 0.5:
+            continue
+        wrist = points[index]
+        inward = -np.dot(wrist - points[SHOULDER[side]], outward)
+        if (inward >= 0.4 * body.width
+                and np.dot(wrist - body.middle, body.up) >= 0.2 * body.width
+                and np.linalg.norm(wrist - head) <= 0.45 * body.width):
             return side
     return None
 
@@ -134,8 +140,8 @@ def speeds(samples, value):
 class DabDetector:
     """Feed it one frame at a time with update(). It returns a DabEvent when one happens.
 
-    Movement is measured relative to the shoulders. Close mode uses elbows
-    for speed and sweeps because wrists can leave the frame.
+    Movement is measured relative to the shoulders. Close mode can
+    recognize a dab from the wrist crossing the face.
     """
     history_seconds = 0.45   # wrist movement remembered for the speed checks
     confirm_frames = 2       # frames in a row the dab pose must be seen
@@ -151,7 +157,6 @@ class DabDetector:
         self.min_speed = min_speed            # joint speed for a fast dab
         self.half_min_speed = half_min_speed  # sideways joint speed for a half dab
         self.close = close
-        self.joints = tuple((ELBOW if close else WRIST).values())
         if close:
             self.swipe_travel = 0.25
         self.history = []
@@ -166,8 +171,9 @@ class DabDetector:
         self.sweep_start = -1e9       # sweeps only use movement after this time
         self.sweep_info = None        # (side, distance, speed) for the --debug readout
 
-    def update(self, points, visibility, now, *, frame_size=None):
-        body = None if points is None else find_body(np.asarray(points, float)[:, :2], visibility, close=self.close)
+    def update(self, points, visibility, now):
+        points = None if points is None else np.asarray(points, float)[:, :2]
+        body = None if points is None else find_body(points, visibility, close=self.close)
         if body is None:
             self.history, self.speed, self.pose_side, self.pose_frames = [], 0.0, None, 0
             self.sweep_info = None
@@ -175,13 +181,13 @@ class DabDetector:
                 self.dab_counted = False
             return self.release_half(now)
 
-        self.remember(points, body, now)
+        self.remember(points, body, now, visibility)
         recent = speeds(self.history[-3:], lambda s: s.arm_positions)
-        self.speed = float(np.linalg.norm(recent[-1], axis=1).max()) if recent else 0.0
+        self.speed = float(np.nan_to_num(np.linalg.norm(recent[-1], axis=1)).max()) if recent else 0.0
         if self.sweep_counted and recent:
             self.check_sweep_finished(now)
 
-        side = dab_pose(points, visibility, frame_size=frame_size if self.close else None)
+        side = close_dab_pose(points, visibility, body) if self.close else dab_pose(points, visibility)
         self.pose_frames = self.pose_frames + 1 if side is not None and side == self.pose_side else int(side is not None)
         self.pose_side = side
         if side is not None:
@@ -200,8 +206,11 @@ class DabDetector:
             self.last_event = now
         return self.release_half(now)
 
-    def remember(self, points, body, now):
-        positions = (np.asarray(points, float)[list(self.joints), :2] - body.middle) / body.width
+    def remember(self, points, body, now, visibility):
+        indices = list(WRIST.values())
+        positions = (points[indices] - body.middle) / body.width
+        if self.close and visibility is not None:
+            positions[np.asarray(visibility)[indices] < 0.5] = np.nan
         if self.history and now - self.history[-1].time > self.max_gap:
             self.history = []
         self.history.append(Sample(now, positions, positions @ body.left))
@@ -212,8 +221,12 @@ class DabDetector:
         self.waiting_half = None                  # that sweep was part of this dab
         self.sweep_counted, self.sweep_start = None, now
         self.last_event = now
-        peak = max((float(np.linalg.norm(v, axis=1).max())
-                    for v in speeds(self.history, lambda s: s.arm_positions)), default=0.0)
+        velocities = speeds(self.history, lambda s: s.arm_positions)
+        if self.close:
+            index = tuple(WRIST).index(side)
+            peak = max((float(np.nan_to_num(np.linalg.norm(v[index]))) for v in velocities), default=0.0)
+        else:
+            peak = max((float(np.linalg.norm(v, axis=1).max()) for v in velocities), default=0.0)
         return DabEvent("dab" if peak >= self.min_speed else "slow", side, peak, now)
 
     def find_sweep(self, now):
@@ -221,6 +234,12 @@ class DabDetector:
         self.sweep_info = None
         start = max(self.sweep_start, self.last_dab_seen + self.after_dab)
         samples = [s for s in self.history if now - s.time <= self.sweep_seconds and s.time >= start]
+        if self.close:
+            # A two-hand sweep needs a continuous interval with both wrists visible.
+            for index in range(len(samples) - 1, -1, -1):
+                if not np.isfinite(samples[index].sideways).all():
+                    samples = samples[index + 1:]
+                    break
         if len(samples) < 3:
             return None
         sideways = np.array([s.sideways for s in samples])    # rows: frames, columns: wrists
@@ -240,7 +259,7 @@ class DabDetector:
     def check_sweep_finished(self, now):
         sign = 1 if self.sweep_counted == "Left" else -1
         velocity = speeds(self.history[-3:], lambda s: s.sideways)[-1] * sign
-        if velocity.max() < 0.5 * self.half_min_speed:
+        if not np.isfinite(velocity).all() or velocity.max() < 0.5 * self.half_min_speed:
             self.sweep_counted, self.sweep_start = None, now
 
     def release_half(self, now):

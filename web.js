@@ -5,7 +5,6 @@ const model = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/p
 const camera = document.querySelector("#camera");
 const closeMode = document.querySelector("#close-mode");
 const framingTip = document.querySelector("#framing-tip");
-const speedLabel = document.querySelector("#speed-label");
 const video = document.querySelector("video");
 const canvas = document.querySelector("canvas");
 const ctx = canvas.getContext("2d");
@@ -18,16 +17,14 @@ const meter = document.querySelector("#speed");
 const speedValue = document.querySelector("#speed-value");
 
 const wrist = { Left: 15, Right: 16 };
-const elbow = { Left: 13, Right: 14 };
 const colors = ["#ffc94a", "#a1ffbc", "#ff827f", "#dcadff", "#80d8ff"];
 let stream, frame, runtime, audio, sounds, session;
 let pops = [];
 
 function updateMode() {
   framingTip.textContent = closeMode.checked
-    ? "Duduk atau berdiri dekat HP. Biarkan bahu, siku, dan tangan yang melintas di depan wajah terlihat."
+    ? "Untuk dab, sapukan satu tangan ke depan wajah. Untuk half dab, sapukan kedua tangan ke arah yang sama."
     : "Pastikan kepala, bahu, dan kedua lengan terlihat.";
-  speedLabel.textContent = closeMode.checked ? "Kecepatan siku" : "Kecepatan tangan";
   meter.low = closeMode.checked ? 2 : 3;
 }
 
@@ -64,7 +61,7 @@ def make_detector(close):
             p["visibility"] if not close or (0 <= p["x"] < 1 and 0 <= p["y"] < 1) else 0.0
             for p in items
         ]
-        event = detector.update(points or None, visibility or None, now, frame_size=(width, height))
+        event = detector.update(points or None, visibility or None, now)
         return json.dumps({
             "speed": detector.speed,
             "pose": detector.pose_side,
@@ -107,8 +104,7 @@ async function playSound(index) {
 }
 
 function drawHands(points, pose) {
-  const joints = session.close ? elbow : wrist;
-  for (const [side, index] of Object.entries(joints)) {
+  for (const [side, index] of Object.entries(wrist)) {
     const point = points[index];
     if (!inFrame(point) || point.visibility < 0.5) continue;
     const x = (1 - point.x) * canvas.width;
@@ -162,9 +158,9 @@ function track(now) {
       const points = session.landmarker.detectForVideo(video, now).landmarks[0] ?? [];
       const { speed, pose, event } = JSON.parse(session.update(JSON.stringify(points), width, height, now / 1000));
       setSpeed(speed);
-      const tracked = (session.close ? [11, 12, 13, 14] : [11, 12, 13, 14, 15, 16])
+      const tracked = (session.close ? [11, 12] : [11, 12, 13, 14, 15, 16])
         .every(index => inFrame(points[index]) && points[index].visibility >= .5);
-      const message = pose ? "Pose dab" : tracked ? "Siap" : "Arahkan kamera ke bahu dan lengan";
+      const message = pose ? "Pose dab" : tracked ? "Siap" : "Arahkan kamera ke wajah dan bahu";
       if (status.textContent !== message) status.textContent = message;
       if (event?.kind === "slow") session.slowUntil = now + 1200;
       if (event && event.kind !== "slow") {
@@ -174,7 +170,7 @@ function track(now) {
         else halfCount.textContent = ++session.half;
         session.best = Math.max(session.best, event.speed);
         bestSpeed.textContent = session.best.toFixed(1);
-        const hand = points[(session.close ? elbow : wrist)[event.side]];
+        const hand = points[wrist[event.side]];
         const visible = inFrame(hand) && hand.visibility >= .5;
         pops.push({
           x: visible ? Math.max(.16, Math.min(.84, 1 - hand.x)) : .5,

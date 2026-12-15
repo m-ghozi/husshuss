@@ -99,31 +99,31 @@ class PoseTests(unittest.TestCase):
 
 
 class DetectorTests(unittest.TestCase):
-    def test_close_dab_counts_with_extended_wrist_outside_frame(self):
+    def test_close_dab_counts_with_only_one_wrist_visible_and_no_elbows(self):
         detector = DabDetector(2.0, 1.5, close=True)
-        events = []
-        for now, points in motion(pose(ARMS_DOWN), pose(LEFT_DAB), 0.2):
-            visibility = (points[:, 0] < 900).astype(float)
-            event = detector.update(points, visibility, now, frame_size=(900, 700))
-            if event:
-                events.append((event.kind, event.side))
-        self.assertEqual(events, [("dab", "Left")])
-
-    def test_close_dab_requires_the_folded_wrist_and_rejects_an_in_frame_occlusion(self):
-        points = pose(LEFT_DAB)
+        start = pose(ARMS_DOWN)
+        end = start.copy()
+        end[16] = (660, 170)
         visibility = np.ones(33)
-        visibility[15] = 0
-        self.assertIsNone(dab_pose(points, visibility, frame_size=(1280, 720)))
-        visibility[16] = 0
-        self.assertIsNone(dab_pose(points, visibility, frame_size=(900, 700)))
+        visibility[[13, 14, 15]] = 0
+        events = run_detector(motion(start, end, 0.2), detector, visibility)
+        self.assertEqual([(e.kind, e.side) for e in events], [("dab", "Right")])
 
-    def test_close_half_dab_tracks_elbows_with_both_wrists_hidden(self):
+    def test_close_half_dab_tracks_wrists_with_both_elbows_hidden(self):
         detector = DabDetector(2.0, 1.5, close=True)
         visibility = np.ones(33)
-        visibility[[15, 16]] = 0
+        visibility[[13, 14]] = 0
         events = run_detector(motion(pose(ARMS_DOWN), pose(SWIPE_LEFT), 0.15),
                               detector, visibility)
         self.assertEqual([(e.kind, e.side) for e in events], [("half", "Left")])
+
+    def test_close_half_dab_requires_both_wrists(self):
+        detector = DabDetector(2.0, 1.5, close=True)
+        visibility = np.ones(33)
+        visibility[15] = 0
+        events = run_detector(motion(pose(ARMS_DOWN), pose(SWIPE_LEFT), 0.15),
+                              detector, visibility)
+        self.assertEqual(events, [])
 
     def test_fast_dab_fires_once(self):
         events = run_detector(motion(pose(ARMS_DOWN), pose(LEFT_DAB), 0.2))

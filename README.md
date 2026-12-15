@@ -53,10 +53,10 @@ open <http://localhost:8000> and select **Nyalakan kamera**. The first load
 downloads MediaPipe, the pose model, and Pyodide. The browser processes the
 camera frames on your device using the same detector in `dabs.py`.
 
-On phones, **Mode jarak dekat** is enabled by default. Keep your shoulders
-and elbows in the frame. For a full dab, keep the hand crossing your face
-visible; the extended hand can go off-screen. For a half dab, move both
-elbows quickly in the same direction. Turn off the camera to switch modes.
+On phones, **Mode jarak dekat** is enabled by default. Keep your face and
+shoulders in frame. For a full dab, swipe one hand inward across your face.
+For a half dab, swipe both hands quickly in the same direction. Turn off the
+camera to switch modes.
 
 For online access, serve `index.html`, `web.css`, `web.js`, `dabs.py`, and
 `sounds/` together on an HTTPS static host. On GitHub Pages, choose
