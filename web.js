@@ -19,7 +19,7 @@ const speedValue = document.querySelector("#speed-value");
 
 const wrist = { Left: 15, Right: 16 };
 const colors = ["#ffc94a", "#a1ffbc", "#ff827f", "#dcadff", "#80d8ff"];
-let stream, frame, runtime, audio, sounds, session;
+let stream, frame, runtime, audio, sounds, session, cameraRequest;
 let pops = [];
 
 function updateMode() {
@@ -106,8 +106,9 @@ function prepareSound() {
 }
 
 async function playSound(index) {
+  const playingSession = session;
   const buffer = await sounds?.[index % 6];
-  if (!buffer) return;
+  if (!buffer || session !== playingSession) return;
   const player = audio.createBufferSource();
   player.buffer = buffer;
   player.connect(audio.destination);
@@ -201,6 +202,7 @@ function track(now) {
 }
 
 function stop(message = "Kamera mati") {
+  cameraRequest = undefined;
   cancelAnimationFrame(frame);
   stream?.getTracks().forEach(track => track.stop());
   stream = undefined;
@@ -218,7 +220,7 @@ function stop(message = "Kamera mati") {
 }
 
 camera.addEventListener("click", async () => {
-  if (stream) {
+  if (cameraRequest) {
     stop();
     return;
   }
@@ -226,38 +228,65 @@ camera.addEventListener("click", async () => {
     status.textContent = "Buka situs lewat HTTPS atau localhost untuk memakai kamera.";
     return;
   }
-  camera.disabled = true;
+  const request = {};
+  cameraRequest = request;
+  camera.textContent = "Batalkan";
   closeMode.disabled = true;
   status.textContent = "Menunggu izin kamera…";
   try {
     prepareSound();
     const close = closeMode.checked;
-    stream = await navigator.mediaDevices.getUserMedia({
+    const grantedStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
       video: close
         ? { facingMode: "user", aspectRatio: { ideal: 4 / 3 }, width: { ideal: 640 } }
         : { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } },
     });
+    if (cameraRequest !== request) {
+      grantedStream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = grantedStream;
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      if (cameraRequest === request) stop("Kamera terputus.");
+    });
+    camera.textContent = "Matikan kamera";
     video.srcObject = stream;
     await video.play();
+    if (cameraRequest !== request) return;
     status.textContent = "Memuat model deteksi…";
     runtime ??= loadDetector().catch(error => {
       runtime = undefined;
       throw error;
     });
     const makeDetector = await runtime;
+    if (cameraRequest !== request) return;
     const landmarker = await createLandmarker();
-    session = { update: makeDetector(close), landmarker, close, lastFrame: -1, slowUntil: 0, full: 0, half: 0, best: 0 };
-    stream.getVideoTracks()[0].addEventListener("ended", () => stop("Kamera terputus."));
+    try {
+      if (cameraRequest !== request) return;
+      session = { update: makeDetector(close), landmarker, close, lastFrame: -1, slowUntil: 0, full: 0, half: 0, best: 0 };
+    } finally {
+      if (session?.landmarker !== landmarker) landmarker.close();
+    }
     fullCount.textContent = halfCount.textContent = "0";
     bestSpeed.textContent = "0.0";
-    camera.textContent = "Matikan kamera";
     frame = requestAnimationFrame(track);
   } catch (error) {
+    if (cameraRequest !== request) return;
     console.error(error);
-    stop(error.name === "NotAllowedError"
-      ? "Izin kamera ditolak. Izinkan kamera di pengaturan browser."
-      : "Kamera atau model gagal dimuat. Periksa koneksi dan coba lagi.");
-  } finally {
-    camera.disabled = false;
+    const message = {
+      NotAllowedError: "Izin kamera ditolak. Izinkan kamera di pengaturan browser.",
+      NotFoundError: "Kamera tidak ditemukan.",
+      NotReadableError: "Kamera tidak bisa dibuka. Tutup aplikasi lain yang sedang memakai kamera.",
+    }[error.name];
+    stop(message ?? "Kamera atau model gagal dimuat. Periksa koneksi dan coba lagi.");
   }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && cameraRequest) stop("Kamera dimatikan saat tab ditinggalkan.");
+});
+
+window.addEventListener("pagehide", () => {
+  if (cameraRequest) stop();
 });

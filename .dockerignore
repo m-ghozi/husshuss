@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!nginx.conf
+!index.html
+!web.css
+!web.js
+!dabs.py
+!sounds/
+!sounds/huss*.wav

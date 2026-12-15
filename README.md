@@ -62,3 +62,27 @@ For online access, serve `index.html`, `web.css`, `web.js`, `dabs.py`, and
 `sounds/` together on an HTTPS static host. On GitHub Pages, choose
 **Deploy from a branch** and select the root folder of the branch containing
 these files.
+
+## Public deployment on Dokploy
+
+For a public Dokploy instance, use the included **Dockerfile** build. Set
+the build path to `/`, Dockerfile path to `Dockerfile`, Docker context to
+`.`, and the domain's container port to `8080`. This port is for Dokploy's
+reverse proxy. Enable HTTPS on the public domain and select Let's Encrypt
+if Dokploy manages the certificate.
+
+The container runs Nginx as an unprivileged user and serves the web app,
+detector, and six sound files. It sends a Content Security Policy, blocks
+embedding, and disables microphone and geolocation permissions. The app
+only requests video after a click. It releases the camera when stopped or
+when the page goes into the background.
+
+MediaPipe and Pyodide still load from jsDelivr, and the pose model loads
+from Google Cloud Storage. These hosts can see the requests for those
+downloads. Camera frames and detection results stay in the browser.
+
+After deploying, check the response headers with
+`curl -I https://your-domain.example/`, then open the site on a phone.
+Confirm that permission is requested after tapping **Nyalakan kamera**,
+that detection works, and that the camera indicator turns off when you
+cancel during loading, turn the camera off, or switch tabs.
