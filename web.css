@@ -6,11 +6,7 @@
   --mint: #a1ffbc;
 }
 body { margin: 0; }
-main {
-  --content-width: min(58rem, calc(100% - 2rem));
-  width: var(--content-width);
-  margin: 2rem auto;
-}
+main { width: min(58rem, calc(100% - 2rem)); margin: 2rem auto; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 h1 { font-size: clamp(2rem, 7vw, 4rem); letter-spacing: -.08em; margin: 0; }
 h1 span { color: var(--mint); }
@@ -44,14 +40,14 @@ video, canvas { grid-area: 1 / 1; width: 100%; display: block; }
 video { transform: scaleX(-1); max-height: 58svh; }
 video, canvas { object-fit: contain; }
 canvas { position: absolute; inset: 0; height: 100%; pointer-events: none; }
-.far-mode { width: 100%; }
-.far-mode > :not(.stage) { width: var(--content-width); margin-inline: auto; }
-.far-mode .stage {
-  height: max(12rem, calc(100svh - 11rem));
-  border-inline: 0;
-  border-radius: 0;
+.stage.far-mode {
+  --preview-height: 58svh;
+  aspect-ratio: var(--camera-ratio, 1.777778);
+  width: min(calc(100% - 2px), calc(var(--preview-height) * var(--camera-ratio, 1.777778)));
+  min-height: 0;
+  margin-inline: auto;
 }
-.far-mode video { height: 100%; max-height: none; }
+.far-mode video { position: absolute; inset: 0; height: 100%; max-height: none; }
 #status, #feedback {
   position: absolute;
   margin: 0;
@@ -71,10 +67,11 @@ meter { width: 100%; }
 .privacy { font-size: .85rem; }
 
 @media (max-width: 38rem) {
-  main { --content-width: calc(100% - 1.5rem); margin: .75rem auto; }
+  main { width: calc(100% - 1.5rem); margin: .75rem auto; }
   header { gap: .5rem; }
   .framing p { font-size: .9rem; }
   video { max-height: 49svh; }
+  .stage.far-mode { --preview-height: 49svh; }
   dl { margin: .75rem 0; }
   dl div { padding: .55rem; }
 }

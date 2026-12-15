@@ -4,7 +4,7 @@ const model = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/p
 
 const camera = document.querySelector("#camera");
 const closeMode = document.querySelector("#close-mode");
-const main = document.querySelector("main");
+const stage = document.querySelector(".stage");
 const framingTip = document.querySelector("#framing-tip");
 const video = document.querySelector("video");
 const canvas = document.querySelector("canvas");
@@ -23,7 +23,7 @@ let stream, frame, runtime, audio, sounds, session;
 let pops = [];
 
 function updateMode() {
-  main.classList.toggle("far-mode", !closeMode.checked);
+  stage.classList.toggle("far-mode", !closeMode.checked);
   framingTip.textContent = closeMode.checked
     ? "Untuk dab, sapukan satu tangan ke depan wajah. Untuk half dab, sapukan kedua tangan ke arah yang sama."
     : "Pastikan kepala, bahu, dan kedua lengan terlihat.";
@@ -33,6 +33,15 @@ function updateMode() {
 closeMode.checked = matchMedia("(pointer: coarse), (max-width: 38rem)").matches;
 closeMode.addEventListener("change", updateMode);
 updateMode();
+
+video.addEventListener("resize", () => {
+  const { videoWidth, videoHeight } = video;
+  if (videoWidth && videoHeight) {
+    stage.style.setProperty("--camera-ratio", videoWidth / videoHeight);
+    canvas.width = videoWidth;
+    canvas.height = videoHeight;
+  }
+});
 
 function inFrame(point) {
   return point && point.x >= 0 && point.x < 1 && point.y >= 0 && point.y < 1;
@@ -153,10 +162,6 @@ function track(now) {
     if (video.readyState >= 2 && video.currentTime !== session.lastFrame) {
       session.lastFrame = video.currentTime;
       const { videoWidth: width, videoHeight: height } = video;
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
       const points = session.landmarker.detectForVideo(video, now).landmarks[0] ?? [];
       const { speed, pose, event } = JSON.parse(session.update(JSON.stringify(points), width, height, now / 1000));
       setSpeed(speed);
