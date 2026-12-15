@@ -4,6 +4,7 @@ const model = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/p
 
 const camera = document.querySelector("#camera");
 const closeMode = document.querySelector("#close-mode");
+const main = document.querySelector("main");
 const framingTip = document.querySelector("#framing-tip");
 const video = document.querySelector("video");
 const canvas = document.querySelector("canvas");
@@ -22,6 +23,7 @@ let stream, frame, runtime, audio, sounds, session;
 let pops = [];
 
 function updateMode() {
+  main.classList.toggle("far-mode", !closeMode.checked);
   framingTip.textContent = closeMode.checked
     ? "Untuk dab, sapukan satu tangan ke depan wajah. Untuk half dab, sapukan kedua tangan ke arah yang sama."
     : "Pastikan kepala, bahu, dan kedua lengan terlihat.";
