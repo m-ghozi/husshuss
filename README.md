@@ -45,3 +45,15 @@ Each dab plays the next file in `sounds/` (`huss1.wav` to `huss6.wav`), in order
 - `dabs.py`: dab pose rules and fast-dab detection. No camera or model needed.
 - `sounds/`: one WAV file per HUSS, cut from the original `HUSSHUSS.mp3` recording.
 - `tests/`: camera-free tests.
+
+## Browser version
+
+From this folder, run `python3 -m http.server 8000 --bind 127.0.0.1`, then
+open <http://localhost:8000> and select **Nyalakan kamera**. The first load
+downloads MediaPipe, the pose model, and Pyodide. The browser processes the
+camera frames on your device using the same detector in `dabs.py`.
+
+For online access, serve `index.html`, `web.css`, `web.js`, `dabs.py`, and
+`sounds/` together on an HTTPS static host. On GitHub Pages, choose
+**Deploy from a branch** and select the root folder of the branch containing
+these files.
