@@ -3,6 +3,9 @@ const pythonBase = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 const model = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
 
 const camera = document.querySelector("#camera");
+const closeMode = document.querySelector("#close-mode");
+const framingTip = document.querySelector("#framing-tip");
+const speedLabel = document.querySelector("#speed-label");
 const video = document.querySelector("video");
 const canvas = document.querySelector("canvas");
 const ctx = canvas.getContext("2d");
@@ -15,9 +18,26 @@ const meter = document.querySelector("#speed");
 const speedValue = document.querySelector("#speed-value");
 
 const wrist = { Left: 15, Right: 16 };
+const elbow = { Left: 13, Right: 14 };
 const colors = ["#ffc94a", "#a1ffbc", "#ff827f", "#dcadff", "#80d8ff"];
 let stream, frame, runtime, audio, sounds, session;
 let pops = [];
+
+function updateMode() {
+  framingTip.textContent = closeMode.checked
+    ? "Duduk atau berdiri dekat HP. Biarkan bahu, siku, dan tangan yang melintas di depan wajah terlihat."
+    : "Pastikan kepala, bahu, dan kedua lengan terlihat.";
+  speedLabel.textContent = closeMode.checked ? "Kecepatan siku" : "Kecepatan tangan";
+  meter.low = closeMode.checked ? 2 : 3;
+}
+
+closeMode.checked = matchMedia("(pointer: coarse), (max-width: 38rem)").matches;
+closeMode.addEventListener("change", updateMode);
+updateMode();
+
+function inFrame(point) {
+  return point && point.x >= 0 && point.x < 1 && point.y >= 0 && point.y < 1;
+}
 
 async function loadDetector() {
   const [{ loadPyodide }, source] = await Promise.all([
@@ -34,14 +54,17 @@ async function loadDetector() {
 import json
 from dabs import DabDetector
 
-def make_detector():
-    detector = DabDetector()
+def make_detector(close):
+    detector = DabDetector(2.0, 1.5, close=True) if close else DabDetector()
 
     def update(landmarks, width, height, now):
         items = json.loads(landmarks)
         points = [(p["x"] * width, p["y"] * height) for p in items]
-        visibility = [p["visibility"] for p in items]
-        event = detector.update(points or None, visibility or None, now)
+        visibility = [
+            p["visibility"] if not close or (0 <= p["x"] < 1 and 0 <= p["y"] < 1) else 0.0
+            for p in items
+        ]
+        event = detector.update(points or None, visibility or None, now, frame_size=(width, height))
         return json.dumps({
             "speed": detector.speed,
             "pose": detector.pose_side,
@@ -84,9 +107,10 @@ async function playSound(index) {
 }
 
 function drawHands(points, pose) {
-  for (const [side, index] of Object.entries(wrist)) {
+  const joints = session.close ? elbow : wrist;
+  for (const [side, index] of Object.entries(joints)) {
     const point = points[index];
-    if (!point || point.visibility < 0.5) continue;
+    if (!inFrame(point) || point.visibility < 0.5) continue;
     const x = (1 - point.x) * canvas.width;
     const y = point.y * canvas.height;
     const size = canvas.width * .023;
@@ -138,7 +162,10 @@ function track(now) {
       const points = session.landmarker.detectForVideo(video, now).landmarks[0] ?? [];
       const { speed, pose, event } = JSON.parse(session.update(JSON.stringify(points), width, height, now / 1000));
       setSpeed(speed);
-      status.textContent = pose ? "Pose dab" : points.length ? "Siap" : "Berdiri di depan kamera";
+      const tracked = (session.close ? [11, 12, 13, 14] : [11, 12, 13, 14, 15, 16])
+        .every(index => inFrame(points[index]) && points[index].visibility >= .5);
+      const message = pose ? "Pose dab" : tracked ? "Siap" : "Arahkan kamera ke bahu dan lengan";
+      if (status.textContent !== message) status.textContent = message;
       if (event?.kind === "slow") session.slowUntil = now + 1200;
       if (event && event.kind !== "slow") {
         const count = session.full + session.half;
@@ -147,8 +174,8 @@ function track(now) {
         else halfCount.textContent = ++session.half;
         session.best = Math.max(session.best, event.speed);
         bestSpeed.textContent = session.best.toFixed(1);
-        const hand = points[wrist[event.side]];
-        const visible = hand?.visibility >= .5;
+        const hand = points[(session.close ? elbow : wrist)[event.side]];
+        const visible = inFrame(hand) && hand.visibility >= .5;
         pops.push({
           x: visible ? Math.max(.16, Math.min(.84, 1 - hand.x)) : .5,
           y: visible ? Math.max(.23, Math.min(.9, hand.y)) : .5,
@@ -184,6 +211,7 @@ function stop(message = "Kamera mati") {
   setSpeed(0);
   status.textContent = message;
   camera.textContent = "Nyalakan kamera";
+  closeMode.disabled = false;
 }
 
 camera.addEventListener("click", async () => {
@@ -196,11 +224,15 @@ camera.addEventListener("click", async () => {
     return;
   }
   camera.disabled = true;
+  closeMode.disabled = true;
   status.textContent = "Menunggu izin kamera…";
   try {
     prepareSound();
+    const close = closeMode.checked;
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } },
+      video: close
+        ? { facingMode: "user", aspectRatio: { ideal: 4 / 3 }, width: { ideal: 640 } }
+        : { facingMode: "user", width: { ideal: 960 }, height: { ideal: 540 } },
     });
     video.srcObject = stream;
     await video.play();
@@ -211,7 +243,7 @@ camera.addEventListener("click", async () => {
     });
     const makeDetector = await runtime;
     const landmarker = await createLandmarker();
-    session = { update: makeDetector(), landmarker, lastFrame: -1, slowUntil: 0, full: 0, half: 0, best: 0 };
+    session = { update: makeDetector(close), landmarker, close, lastFrame: -1, slowUntil: 0, full: 0, half: 0, best: 0 };
     stream.getVideoTracks()[0].addEventListener("ended", () => stop("Kamera terputus."));
     fullCount.textContent = halfCount.textContent = "0";
     bestSpeed.textContent = "0.0";

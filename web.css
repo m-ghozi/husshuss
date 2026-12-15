@@ -20,8 +20,13 @@ button {
   background: var(--mint);
   color: #101512;
   cursor: pointer;
+  min-height: 44px;
 }
 button:disabled { opacity: .7; cursor: wait; }
+.framing { margin: .75rem 0; }
+.framing p { margin: .25rem 0 0; }
+.mode { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; }
+.mode input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--mint); }
 .stage {
   display: grid;
   position: relative;
@@ -32,7 +37,8 @@ button:disabled { opacity: .7; cursor: wait; }
   background: #1a231e;
 }
 video, canvas { grid-area: 1 / 1; width: 100%; display: block; }
-video { transform: scaleX(-1); }
+video { transform: scaleX(-1); max-height: 58svh; }
+video, canvas { object-fit: contain; }
 canvas { position: absolute; inset: 0; height: 100%; pointer-events: none; }
 #status, #feedback {
   position: absolute;
@@ -48,6 +54,15 @@ dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 dl div { background: #1a231e; border-radius: .6rem; padding: .7rem; }
 dt { font-size: .85rem; }
 dd { margin: .25rem 0 0; font-size: 1.5rem; font-weight: 750; color: var(--mint); }
-label { display: flex; justify-content: space-between; }
+.speed-label { display: flex; justify-content: space-between; }
 meter { width: 100%; }
 .privacy { font-size: .85rem; }
+
+@media (max-width: 38rem) {
+  main { width: calc(100% - 1.5rem); margin: .75rem auto; }
+  header { gap: .5rem; }
+  .framing p { font-size: .9rem; }
+  video { max-height: 49svh; }
+  dl { margin: .75rem 0; }
+  dl div { padding: .55rem; }
+}

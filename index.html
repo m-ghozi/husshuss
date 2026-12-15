@@ -13,7 +13,10 @@
       <h1>HUSS<span>HUSS</span></h1>
       <button id="camera">Nyalakan kamera</button>
     </header>
-    <p>Mundur sedikit sampai kepala, bahu, dan kedua lengan terlihat di kamera.</p>
+    <div class="framing">
+      <label class="mode"><input id="close-mode" type="checkbox"> Mode jarak dekat</label>
+      <p id="framing-tip">Pastikan kepala, bahu, dan kedua lengan terlihat.</p>
+    </div>
     <section class="stage" aria-label="Pratinjau kamera">
       <video muted playsinline></video>
       <canvas aria-hidden="true"></canvas>
@@ -25,7 +28,7 @@
       <div><dt>Half dab</dt><dd id="halves">0</dd></div>
       <div><dt>Rekor (lebar bahu/detik)</dt><dd id="best">0.0</dd></div>
     </dl>
-    <label for="speed">Kecepatan tangan <output id="speed-value">0.0</output></label>
+    <label class="speed-label" for="speed"><span id="speed-label">Kecepatan tangan</span> <output id="speed-value">0.0</output></label>
     <meter id="speed" min="0" max="6" low="3" optimum="6" value="0"></meter>
     <p class="privacy">Video diproses langsung di perangkatmu.</p>
   </main>
